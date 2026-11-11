@@ -1,4 +1,5 @@
-import FirecrawlApp, { SearchResponse } from '@mendable/firecrawl-js';
+import Firecrawl, { type SearchData } from '@mendable/firecrawl-js';
+import { webMarkdown, webUrls } from './firecrawl-results';
 import { generateObject } from 'ai';
 import { compact } from 'lodash-es';
 import pLimit from 'p-limit';
@@ -19,7 +20,7 @@ const ConcurrencyLimit = 1; // Reduzido para 1 para respeitar o limite do plano 
 const RATE_LIMIT_DELAY = 6000; // 6 segundos entre requisições para ficar seguro (10 por minuto)
 const CRAWL_LIMIT_DELAY = 61000; // 61 segundos entre crawls para ficar seguro (1 por minuto)
 
-const createFirecrawl = (firecrawlKey: string) => new FirecrawlApp({
+const createFirecrawl = (firecrawlKey: string) => new Firecrawl({
   apiKey: firecrawlKey,
 });
 
@@ -90,16 +91,14 @@ async function processSerpResult({
   llmConfig,
 }: {
   query: string;
-  result: SearchResponse;
+  result: SearchData;
   numLearnings?: number;
   numFollowUpQuestions?: number;
   llmConfig: LLMConfig;
 }) {
   const model = await getModel(llmConfig);
   
-  const contents = compact(result.data
-    .slice(0, MAX_CONTENTS_PER_SEARCH)
-    .map(item => item.markdown));
+  const contents = webMarkdown(result, MAX_CONTENTS_PER_SEARCH);
   
   let totalContent = contents.join('\n');
   if (totalContent.length > MAX_CONTENT_TOKENS) {
@@ -243,10 +242,11 @@ async function searchAndSummarize({
       console.log(`Processando query: ${serpQuery.query}`);
       const result = await firecrawl.search(serpQuery.query, {
         timeout: 15000,
+        limit: 5,
         scrapeOptions: { formats: ['markdown'] },
       });
 
-      const newUrls = compact(result.data.map(item => item.url));
+      const newUrls = webUrls(result);
       const newBreadth = Math.ceil(breadth / 2);
       const newDepth = depth - 1;
 
@@ -333,10 +333,11 @@ export async function deepResearch({
 
       const result = await createFirecrawl(llmConfig.firecrawlKey).search(serpQuery.query, {
         timeout: 15000,
+        limit: 5,
         scrapeOptions: { formats: ['markdown'] },
       });
 
-      const newUrls = compact(result.data.map(item => item.url));
+      const newUrls = webUrls(result);
       const newBreadth = Math.ceil(breadth / 2);
       const newDepth = depth - 1;
 
@@ -392,4 +393,3 @@ export async function deepResearch({
     visitedUrls: [...new Set(results.flatMap(r => r?.visitedUrls || []))],
   };
 }
-  
